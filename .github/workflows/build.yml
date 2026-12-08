@@ -1,0 +1,60 @@
+name: Forever prototype build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Lua syntax and mock tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1
+          luac5.1 -p AnotherMedicAddon.lua
+          luac5.1 -p tests/mock.lua
+          lua5.1 tests/mock.lua
+      - name: Validate TOC and package
+        id: package
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, zipfile
+          root = pathlib.Path('.')
+          toc = (root / 'AnotherMedicAddon.toc').read_text(encoding='utf-8')
+          def field(name):
+              match = re.search(r'^## ' + re.escape(name) + r':\s*([^\r\n]+)', toc, re.M)
+              assert match, 'Missing TOC field: ' + name
+              return match.group(1).strip()
+          assert field('Interface') == '16001'
+          version = field('Version')
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version)
+          if os.environ['GITHUB_REF_TYPE'] == 'tag':
+              assert os.environ['GITHUB_REF_NAME'] == 'v' + version
+          files = [root / 'AnotherMedicAddon.toc', root / 'README.md']
+          files += [root / line.strip() for line in toc.splitlines() if line.strip() and not line.strip().startswith('#')]
+          assert all(p.is_file() for p in files)
+          output = 'AnotherMedicAddon-v' + version + '-Forever.zip'
+          with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+              for p in files:
+                  z.write(p, 'AnotherMedicAddon/' + p.as_posix())
+          with zipfile.ZipFile(output) as z:
+              assert z.testzip() is None
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write('file=' + output + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.file }}
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
