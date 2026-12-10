@@ -87,7 +87,12 @@ assert(diagnostics:find("unmatched player=1",1,true))
 assert(diagnostics:find("other=1",1,true))
 assert(diagnostics:find("restricted=1",1,true))
 assert(not diagnostics:find("Player-recent",1,true))
-for i=1,200 do SlashCmdList.ANOTHERMEDICADDON("scan"); event("PLAYER_ENTERING_WORLD") end
+-- Simulate leaving the old zone: no stale corpses may reappear in the new zone.
+units, plates = {}, {}
+event("PLAYER_ENTERING_WORLD")
+-- Only general entries, not new confirmed death transitions, should churn this buffer.
+for i=1,200 do event("PLAYER_ENTERING_WORLD") end
+check(8)
 SlashCmdList.ANOTHERMEDICADDON("log")
 for _,f in ipairs(frames) do if type(f.text)=="string" and f.text:find("DEATH DIAGNOSTICS",1,true) then diagnostics=f.text end end
 assert(diagnostics:find("GUID match recent",1,true), "general log must not evict death diagnostics")
