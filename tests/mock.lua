@@ -9,13 +9,14 @@ function print(msg) messages[#messages+1] = msg end
 function PlaySound() sounds = sounds+1 end
 SOUNDKIT = {RAID_WARNING=8959}
 SlashCmdList = {}
-UIParent = {}
+UIParent = {GetCenter=function() return 0,0 end}
 ChatFontNormal = {}
 local function frame()
     local f = {scripts={}, shown=true}
     local methods = {}
     function methods:SetScript(k,v) self.scripts[k]=v end
     function methods:CreateFontString() return frame() end
+    function methods:CreateTexture() return frame() end
     function methods:Show() self.shown=true end
     function methods:Hide() self.shown=false end
     function methods:IsShown() return self.shown end
@@ -71,6 +72,24 @@ units.nameplate12=unit("seed"); units.nameplate12.dead=true; plates.nameplate12=
 event("NAME_PLATE_UNIT_ADDED","nameplate41"); units.nameplate41=unit("late"); units.nameplate41.dead=true; plates.nameplate41=true; tick(); check(6)
 SlashCmdList.ANOTHERMEDICADDON("off"); put("nameplate13",unit("paused")); units.nameplate13.dead=true; tick(); check(6)
 SlashCmdList.ANOTHERMEDICADDON("on"); check(7)
+-- A removed living plate may match a death event, but must never trigger an alarm.
+local recent=unit("Player-recent"); put("nameplate14",recent)
+units.nameplate14=nil; plates.nameplate14=nil; event("NAME_PLATE_UNIT_REMOVED","nameplate14")
+event("UNIT_DIED","Player-recent"); check(7)
+event("UNIT_DIED","Player-unmatched"); event("UNIT_DIED","Creature-test"); event("UNIT_DIED",secret)
+local hp=unit("Player-health"); put("nameplate15",hp); hp.dead=true
+event("UNIT_HEALTH","nameplate15"); check(8)
 SlashCmdList.ANOTHERMEDICADDON("log")
+local diagnostics
+for _,f in ipairs(frames) do if type(f.text)=="string" and f.text:find("DEATH DIAGNOSTICS",1,true) then diagnostics=f.text end end
+assert(diagnostics and diagnostics:find("GUID match recent",1,true))
+assert(diagnostics:find("unmatched player=1",1,true))
+assert(diagnostics:find("other=1",1,true))
+assert(diagnostics:find("restricted=1",1,true))
+assert(not diagnostics:find("Player-recent",1,true))
+for i=1,200 do SlashCmdList.ANOTHERMEDICADDON("scan"); event("PLAYER_ENTERING_WORLD") end
+SlashCmdList.ANOTHERMEDICADDON("log")
+for _,f in ipairs(frames) do if type(f.text)=="string" and f.text:find("DEATH DIAGNOSTICS",1,true) then diagnostics=f.text end end
+assert(diagnostics:find("GUID match recent",1,true), "general log must not evict death diagnostics")
 assert(sounds>=1)
-io.write("PASS: 7 expected alerts, no duplicate, exclusions, secret mock, manual probe, absent plate, late token, pause, diagnostics.\n")
+io.write("PASS: 8 expected alerts, no duplicate, exclusions, secret mock, manual probe, absent plate, late token, pause, diagnostics.\n")

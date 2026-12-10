@@ -42,6 +42,8 @@ jobs:
               assert os.environ['GITHUB_REF_NAME'] == 'v' + version
           files = [root / 'AnotherMedicAddon.toc', root / 'README.md']
           files += [root / line.strip() for line in toc.splitlines() if line.strip() and not line.strip().startswith('#')]
+          files += sorted((root / 'Assets').glob('*.tga'))
+          assert {p.name for p in files if p.suffix == '.tga'} == {'Panel.tga','Pill.tga','Status.tga','Gear.tga','Medic.tga'}
           assert all(p.is_file() for p in files)
           output = 'AnotherMedicAddon-v' + version + '-Forever.zip'
           with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED) as z:

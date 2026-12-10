@@ -1,7 +1,7 @@
 # Another Medic Addon (AMA)
 **Be the reason someone doesn't have to walk back.**
 
-v0.1.0 — technical prototype for World of Warcraft Forever (1.60.1 / Interface 16001). AI-assisted development. No dependencies, automated gameplay actions, CVar changes, addon communications or persisted player identities.
+v0.1.1 — technical prototype for World of Warcraft Forever (1.60.1 / Interface 16001). AI-assisted development. No dependencies, automated gameplay actions, CVar changes, addon communications or persisted player identities.
 
 ## Installation
 Download the ZIP from a successful GitHub Actions build, extract the `AnotherMedicAddon` folder into your WoW Forever `Interface/AddOns` directory and restart WoW. Enable friendly nameplates manually (usually Shift+V). The prototype checks normal public nameplates twice per second (nameplate1–40 and additional tokens from the normal add event). It never requests forbidden plates. Manual target and mouseover probes are diagnostic only. Nameplate range is not resurrection range.
@@ -11,7 +11,7 @@ Download the ZIP from a successful GitHub Actions build, extract the `AnotherMed
 - `/ama target` / `/ama mouseover` diagnostic snapshots.
 - `/ama log` opens anonymous session log (Ctrl+A, Ctrl+C); `/ama clear` clears log entries, not counters.
 - `/ama sound` toggle sound; `/ama ui` toggle provisional dashboard.
-- Log and settings reset on reload. No lifetime statistics yet. Alerts can repeat after 60 seconds out of view, or with restricted GUIDs and changing tokens. Counters are not resurrection counts.
+- Logs and counters reset on reload; sound and dashboard position are saved account-wide. No lifetime statistics yet. Alerts can repeat after 60 seconds out of view, or with restricted GUIDs and changing tokens. Counters are not resurrection counts.
 
 ## First live test
 Outdoor world, normal realm, friendly nameplates on. Ideally disable other nameplate addons for the test. Use a same-faction volunteer not in party/raid, without AMA. Do not select or mouseover the body until the automatic test is finished.
@@ -22,11 +22,18 @@ Outdoor world, normal realm, friendly nameplates on. Ideally disable other namep
 5. Resurrect manually, then check whether the dashboard clears. Test alive player, hostile target, NPC, hunter feign death and a group member as controls.
 6. `/ama log` and copy text, including build and event counts. Each row lists API availability and group status; GUIDs/names are not included in the log. `?secret`, `?error`, `?missing`, `?nil` are distinct reasons for unknown values. `assist=false` is not treated as proof a corpse cannot be resurrected.
 
+## v0.1.1 diagnostics and dashboard
+- Shared AFA Panel, Pill, Status and Gear textures, copied into AMA (no AFA dependency), with the approved text-free cross/arc/pulse icon adapted to a small transparent TGA.
+- 370×230 dashboard with real live plate/downed/alert counts; settings and diagnostics buttons. No invented resurrection statistics.
+- Health events recheck normal visible nameplates. Recent GUID death matches are diagnostic only. A matching current plate is rechecked only if its GUID is still the same. Alerts still require all original readable corpse predicates.
+- Separate 120-entry death log and 180-entry general log. Relevant death matches, unmatched player deaths, manual probes and confirmed plate transitions survive general log churn. Dropped death entries are counted. NPC deaths are counted separately, not logged individually. Raw GUIDs and names are not exported. Cache clears on zone change or pause; session logs remain until reload or clear.
+- Friendly nameplate CVar now reports failure reasons and tries legacy GetCVar as fallback. No automatic CVar changes.
+
 ## Known limitations
-- Exported API docs establish signatures, not whether dead outsiders are exposed as normal nameplate units. This must be tested on a live client. The design does not attempt to bypass restrictions or enumerate hidden world objects. `UNIT_DIED` is logged only when readable, not used as proof of corpse availability.
+- Exported API docs establish signatures, not whether dead outsiders are exposed as normal nameplate units. This must be tested on a live client. The design does not attempt to bypass restrictions or enumerate hidden world objects. `UNIT_DIED` is classified when readable, with a 15-second friendly-player GUID cache (maximum 512 entries), never used alone as proof of corpse availability.
 - Nameplate lifecycle races may still miss a death between polls. Tokens can be reused. Bootstrap only covers 1–40; normal event tokens beyond 40 are tracked when received.
 - Secret or unavailable predicates are never interpreted as positive evidence. If GUID/name are restricted, an otherwise readable corpse may generate an anonymous or token-deduplicated alert.
-- No spell/range checks, persistent statistics, AFA-exact styling, communications or CurseForge publication in this version. No license selected pending owner decision.
+- No spell/range checks, persistent statistics, communications or CurseForge publication in this version. No license selected pending owner decision.
 - Offline mock tests do not emulate the real WoW restricted Lua runtime or UI. Live client verification remains required.
 
 ## References
