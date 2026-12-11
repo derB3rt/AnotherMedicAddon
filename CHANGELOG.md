@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — Ghost and corpse diagnostics
+- Extend the transient friendly GUID cache to 60 seconds.
+- Correlate friendly ghost observations and readable death events by GUID in both arrival orders.
+- Diagnose actual cursor corpse tooltips automatically while hovering; add /ama tooltip and extend /ama mouseover.
+- Preserve conservative alerts and AFA dashboard; add regression tests for expiry, restricted fields, privacy and no false alarms.
+
+
 ## 0.1.1 — AFA-style diagnostics build
 - Reuse AFA panel, status, pill and gear assets; add AMA cross/arc/pulse icon.
 - 370×230 HUD with working settings and diagnostics; save position and sound.

@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Another Medic Addon (AMA)
 ## Notes: Be the reason someone doesn't have to walk back. | Technical prototype; AI-assisted development.
-## Version: 0.1.1
+## Version: 0.1.2
 ## SavedVariables: AnotherMedicAddonSettings
 AnotherMedicAddon.lua

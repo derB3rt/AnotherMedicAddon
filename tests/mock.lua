@@ -1,6 +1,9 @@
 -- Run from repository root: lua5.1 tests/mock.lua
 local units, plates, frames, messages, sounds = {}, {}, {}, {}, 0
 local clock = 0
+local cursorData
+C_TooltipInfo={GetWorldCursor=function() return cursorData end}
+Enum={TooltipDataType={Corpse=3}}
 local secret = {}
 function issecretvalue(v) return rawequal(v, secret) end
 function GetTime() return clock end
@@ -96,5 +99,27 @@ check(8)
 SlashCmdList.ANOTHERMEDICADDON("log")
 for _,f in ipairs(frames) do if type(f.text)=="string" and f.text:find("DEATH DIAGNOSTICS",1,true) then diagnostics=f.text end end
 assert(diagnostics:find("GUID match recent",1,true), "general log must not evict death diagnostics")
+-- Death before ghost, ghost before death, and no alert for either.
+event("UNIT_DIED","Player-ghost-a")
+local ga=unit("Player-ghost-a"); ga.ghost=true; put("nameplate1",ga); tick(); check(8)
+local gb=unit("Player-ghost-b"); gb.ghost=true; put("nameplate2",gb)
+event("UNIT_DIED","Player-ghost-b"); tick(); check(8)
+-- Different GUIDs and expired death records must not correlate.
+event("UNIT_DIED","Player-expired"); clock=clock+61; tick()
+local gc=unit("Player-expired"); gc.ghost=true; put("nameplate3",gc); check(8)
+-- Ordinary cursor inspection, no unit token and no alert.
+cursorData={type=3,guid="Corpse-private",lines={{leftText="Corpse of PrivateName"}}}
+tick(); tick(); check(8)
+SlashCmdList.ANOTHERMEDICADDON("mouseover")
+cursorData=nil; tick()
+cursorData={type=secret,lines=secret}; tick()
+cursorData={type=3,guid=secret,lines=secret}; tick(); check(8)
+SlashCmdList.ANOTHERMEDICADDON("log")
+for _,f in ipairs(frames) do if type(f.text)=="string" and f.text:find("DEATH DIAGNOSTICS",1,true) then diagnostics=f.text end end
+assert(diagnostics:find("ghost/death links=2",1,true))
+assert(diagnostics:find("cursor corpse hovers=2",1,true))
+assert(diagnostics:find("manual tooltip type=3",1,true))
+assert(diagnostics:find("tooltip restricted=1",1,true))
+assert(not diagnostics:find("PrivateName",1,true) and not diagnostics:find("Corpse-private",1,true))
 assert(sounds>=1)
 io.write("PASS: 8 expected alerts, no duplicate, exclusions, secret mock, manual probe, absent plate, late token, pause, diagnostics.\n")

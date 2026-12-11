@@ -1,12 +1,15 @@
--- Another Medic Addon 0.1.1 | AI-assisted development
+-- Another Medic Addon 0.1.2 | AI-assisted development
 -- Read-only public API prototype. No targeting, casting or CVar changes.
-local VERSION, INTERVAL, SEED_LIMIT = "0.1.1", 0.5, 40
+local VERSION, INTERVAL, SEED_LIMIT = "0.1.2", 0.5, 40
 local active, previous, notified, lines = {}, {}, {}, {}
 local enabled, sound, elapsed, lastSound = true, true, 0, -100
 local eventCount, removeCount, deaths, alerts = 0, 0, 0, 0
 local panel, status, logWindow, logEdit
 local cache, deathLines = {}, {}
-local CACHE_TTL, CACHE_LIMIT, DEATH_LIMIT = 15, 512, 120
+local CACHE_TTL, CACHE_LIMIT, DEATH_LIMIT = 60, 512, 120
+local recentDeaths, ghostSeen = {}, {}
+local ghosts, ghostMatches, corpseHovers, tooltipRestricted = 0, 0, 0, 0
+local lastCursorCorpse, lastCursorKey = false, nil
 local matched, playerUnmatched, otherDeaths, unknownDeaths, restrictedDeaths = 0, 0, 0, 0, 0
 local confirmedTransitions, deathDropped = 0, 0
 local platesText, downText, alertsText, badge, pill, statusSub, settings, icon
@@ -43,6 +46,22 @@ local function deathLog(s)
     deathLines[#deathLines+1] = string.format("%.1f %s", GetTime(), s)
     if #deathLines > DEATH_LIMIT then table.remove(deathLines,1); deathDropped = deathDropped+1 end
 end
+local function boundedPut(map,key,value)
+    if not map[key] then
+        local n,oldest,at=0,nil,math.huge
+        for k,v in pairs(map) do n=n+1; if v.seen<at then oldest,at=k,v.seen end end
+        if n>=CACHE_LIMIT and oldest then map[oldest]=nil end
+    end
+    map[key]=value
+end
+local function correlate(guid, order)
+    local death,ghost=recentDeaths[guid],ghostSeen[guid]
+    if death and ghost and not death.correlated and math.abs(death.seen-ghost.seen)<=CACHE_TTL
+        and GetTime()-death.seen<=CACHE_TTL and GetTime()-ghost.seen<=CACHE_TTL then
+        death.correlated=true; ghostMatches=ghostMatches+1
+        deathLog(string.format("ghost/death same GUID (%s) delta=%.1fs; corpse location unknown",order,math.abs(death.seen-ghost.seen)))
+    end
+end
 local function remember(s, state, u)
     if not s.guid then return end
     if s.friend == false or s.self == true then cache[s.guid] = nil; return end
@@ -53,6 +72,18 @@ local function remember(s, state, u)
         if n>=CACHE_LIMIT and oldest then cache[oldest]=nil end
     end
     cache[s.guid] = {seen=GetTime(), state=state, token=u}
+    if state=="ghost" then
+        local old=ghostSeen[s.guid]
+        if not old or GetTime()-old.seen>CACHE_TTL then
+            ghosts=ghosts+1
+            deathLog("friendly ghost observed; "..u.." (not a corpse alert)")
+            boundedPut(ghostSeen,s.guid,{seen=GetTime()})
+        end
+        correlate(s.guid,"ghost observed")
+    elseif state=="alive" then
+        ghostSeen[s.guid]=nil
+        recentDeaths[s.guid]=nil
+    end
 end
 local function validToken(u)
     return public(u) and type(u) == "string" and u:match("^nameplate%d+$") ~= nil
@@ -90,6 +121,47 @@ local function describe(s, state)
         .. " feign=" .. textValue(s.feign,s.fe) .. " self=" .. textValue(s.self,s.se)
         .. " party=" .. textValue(s.party,s.pa) .. " raid=" .. (s.raid ~= nil and "yes" or (s.ra == "nil" and "no" or "?" .. (s.ra or "not-read")))
         .. " guid=" .. (s.guid and "readable" or (s.gu or "not-read"))
+end
+-- Read only public fields of the actual cursor tooltip. Never move the cursor,
+-- create hidden world queries or use tooltip data to trigger target/cast actions.
+local function field(obj,key)
+    if not public(obj) or type(obj)~="table" then return nil,"unavailable" end
+    return read(function() return obj[key] end)
+end
+local function guidKind(v)
+    if type(v)~="string" then return "none" end
+    if v:match("^Player%-") then return "player" end
+    if v:match("^Corpse%-") then return "corpse" end
+    return "other"
+end
+local function tooltipProbe(manual)
+    local data,why=read(C_TooltipInfo and C_TooltipInfo.GetWorldCursor)
+    local kind,kw=field(data,"type")
+    local corpseType=Enum and Enum.TooltipDataType and Enum.TooltipDataType.Corpse or 3
+    if type(kind)~="number" then
+        if why=="secret" or kw=="secret" then tooltipRestricted=tooltipRestricted+1 end
+        lastCursorCorpse,lastCursorKey=false,nil
+        if manual then
+            local line="manual tooltip data="..why.." type="..kw
+            deathLog(line); say(line)
+        end
+        return
+    end
+    local guid,gw=field(data,"guid")
+    local ls,lw=field(data,"lines")
+    local first,fw=field(ls,1)
+    local title,tw=field(first,"leftText")
+    -- Title is used only transiently to distinguish consecutive hovered corpses;
+    -- never print or persist it, or use localized text to classify a corpse.
+    local key=type(guid)=="string" and guid or (type(title)=="string" and title or nil)
+    local corpse=kind==corpseType
+    local detail=string.format("tooltip type=%d corpse=%s guid=%s/%s title=%s mouseover=%s; faction/range unknown",
+        kind,tostring(corpse),guidKind(guid),gw,tw,textValue(bool(UnitExists,"mouseover")))
+    if corpse and (not lastCursorCorpse or (key and key~=lastCursorKey)) then
+        corpseHovers=corpseHovers+1; deathLog("cursor corpse observed "..detail)
+    end
+    lastCursorCorpse,lastCursorKey=corpse,corpse and key or nil
+    if manual then deathLog("manual "..detail); say(detail) end
 end
 local function plateAvailable(u)
     local plate, why = read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, u, false)
@@ -150,7 +222,7 @@ local function refresh()
     else status:SetText("Scanning for downed players") end
     if not enabled then statusSub:SetText("Detection disabled")
     elseif d>0 then statusSub:SetText("Resurrection range unknown")
-    else statusSub:SetText(string.format("GUID death matches: %d | diagnostic only",matched)) end
+    else statusSub:SetText(string.format("Ghost links: %d | Corpse hovers: %d (diag.)",ghostMatches,corpseHovers)) end
 end
 local function scan()
     if not enabled then return end
@@ -167,7 +239,10 @@ local function scan()
     end
     local now = GetTime()
     for key, seen in pairs(notified) do if now - seen > 60 then notified[key] = nil end end
-    for key,row in pairs(cache) do if now-row.seen>CACHE_TTL then cache[key]=nil end end
+    for _,map in ipairs({cache,recentDeaths,ghostSeen}) do
+        for key,row in pairs(map) do if now-row.seen>CACHE_TTL then map[key]=nil end end
+    end
+    tooltipProbe(false)
     refresh()
 end
 local function tex(parent,name,w,h,x,y,layer)
@@ -294,6 +369,7 @@ local function dumpLog()
     end
     local header = string.format("AMA %s | WoW %s build %s interface %s | friendly plates=%s (%s)\\nadded=%d removed=%d UNIT_DIED readable=%d alerts=%d\\n", VERSION, tostring(version),tostring(build),tostring(interface),textValue(friends,why),source,eventCount,removeCount,deaths,alerts)
     header=header..string.format("death GUID matches=%d unmatched player=%d other=%d unknown=%d restricted=%d confirmed plate transitions=%d death log dropped=%d\\n",matched,playerUnmatched,otherDeaths,unknownDeaths,restrictedDeaths,confirmedTransitions,deathDropped)
+    header=header..string.format("ghost observations=%d ghost/death links=%d cursor corpse hovers=%d tooltip restricted=%d\\n",ghosts,ghostMatches,corpseHovers,tooltipRestricted)
     header=header.."--- DEATH DIAGNOSTICS (independent buffer; matches are not corpse/range proof) ---\\n"..table.concat(deathLines,"\\n").."\\n--- RECENT GENERAL LOG ---\\n"
     logEdit:SetText(header .. table.concat(lines,"\n")); logWindow:Show(); logEdit:SetFocus(); logEdit:HighlightText()
 end
@@ -301,19 +377,21 @@ local function probe(u)
     local s, state = snapshot(u)
     local line = "manual " .. u .. " " .. describe(s,state)
     log(line); deathLog(line); say(line)
+    if u=="mouseover" then tooltipProbe(true) end
 end
 SLASH_ANOTHERMEDICADDON1 = "/ama"
 SlashCmdList.ANOTHERMEDICADDON = function(msg)
     msg = msg:lower():match("^%s*(.-)%s*$")
     if msg == "on" then enabled = true; scan(); say("Scanner enabled.")
-    elseif msg == "off" then enabled = false; previous, cache = {}, {}; refresh(); say("Scanner paused.")
+    elseif msg == "off" then enabled = false; previous, cache, recentDeaths, ghostSeen = {}, {}, {}, {}; lastCursorCorpse,lastCursorKey=false,nil; refresh(); say("Scanner paused.")
     elseif msg == "scan" then scan(); say(enabled and "Scan complete." or "Scanner paused.")
     elseif msg == "target" or msg == "mouseover" then probe(msg)
+    elseif msg == "tooltip" then tooltipProbe(true)
     elseif msg == "log" then dumpLog()
     elseif msg == "clear" then lines, deathLines = {}, {}; deathDropped=0; say("Diagnostic logs cleared.")
     elseif msg == "sound" then sound = not sound; if AnotherMedicAddonSettings then AnotherMedicAddonSettings.sound=sound end; say(sound and "Sound enabled." or "Sound disabled.")
     elseif msg == "ui" then if panel:IsShown() then panel:Hide() else panel:Show() end
-    else say("/ama on | off | scan | target | mouseover | log | clear | sound | ui") end
+    else say("/ama on | off | scan | target | mouseover | tooltip | log | clear | sound | ui") end
 end
 local driver = CreateFrame("Frame")
 local function register(event)
@@ -325,7 +403,7 @@ driver:SetScript("OnEvent",function(_,event,u)
     if event == "PLAYER_LOGIN" then
         makePanel(); say("v" .. VERSION .. " loaded. Enable friendly nameplates manually. /ama")
     elseif event == "PLAYER_ENTERING_WORLD" then
-        active, previous, notified, cache = {}, {}, {}, {}; log("entering world"); refresh()
+        active, previous, notified, cache, recentDeaths, ghostSeen = {}, {}, {}, {}, {}, {}; lastCursorCorpse,lastCursorKey=false,nil; log("entering world"); refresh()
     elseif event == "NAME_PLATE_UNIT_ADDED" and validToken(u) then
         active[u] = true; eventCount = eventCount + 1
         if enabled and plateAvailable(u) then inspect(u); refresh() end
@@ -351,6 +429,11 @@ driver:SetScript("OnEvent",function(_,event,u)
         end
         deaths=deaths+1
         local row=cache[u]
+        if u:match("^Player%-") or row then
+            local old=recentDeaths[u]
+            if not old or GetTime()-old.seen>2 then boundedPut(recentDeaths,u,{seen=GetTime()}) end
+            correlate(u,"death event")
+        end
         if row and GetTime()-row.seen<=CACHE_TTL then
             matched=matched+1
             local current=previous[row.token]
